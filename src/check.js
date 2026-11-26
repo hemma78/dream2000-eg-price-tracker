@@ -15,6 +15,10 @@
 //      data/alerts-outbox.json (Muse forwards it), de-duplicated per price.
 //   5. Products outside the 150–40,000 EGP tracking range are NOT
 //      re-added; the list in config/products.json is already filtered.
+//   6. The store is saved incrementally every 100 products (and at the
+//      end), so a run killed mid-way keeps the prices it already
+//      recorded instead of losing the whole batch. SAVE_EVERY can be
+//      overridden with the SAVE_EVERY env var (testing only; default 100).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -94,12 +98,29 @@ if (dryRun) {
 }
 
 const store = loadStore();
+// Incremental persistence: save the store every SAVE_EVERY products
+// processed (plus the final save at the end). A run killed mid-way
+// therefore keeps the prices it already recorded.
+const SAVE_EVERY = (() => {
+  const n = Number(process.env.SAVE_EVERY);
+  return Number.isInteger(n) && n > 0 ? n : 100;
+})();
+let processed = 0, saves = 0;
+function maybeSave() {
+  processed++;
+  if (processed % SAVE_EVERY === 0) {
+    saveStore(store);
+    saves++;
+    console.log(`  SAVED store (${processed} products processed)`);
+  }
+}
 let checked = 0, baselinesSet = 0, alerts = 0, errors = 0;
 for (const p of products) {
   const { priceEgp, error } = await fetchSellingPrice(p.productUrl);
   if (priceEgp == null) {
     console.log(`  ERR ${p.id}: ${error}`);
     errors++;
+    maybeSave();
     await sleep(DELAY_MS);
     continue;
   }
@@ -143,7 +164,8 @@ for (const p of products) {
       console.log(`  ALERT ${p.id}: ${entry.baselineEgp} -> ${priceEgp} (${drop.toFixed(1)}%)`);
     }
   }
+  maybeSave();
   await sleep(DELAY_MS);
 }
 saveStore(store);
-console.log(`DONE. checked: ${checked}, new baselines: ${baselinesSet}, alerts: ${alerts}, errors: ${errors}`);
+console.log(`DONE. checked: ${checked}, new baselines: ${baselinesSet}, alerts: ${alerts}, errors: ${errors}, incremental saves: ${saves}`);
