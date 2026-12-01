@@ -19,8 +19,8 @@ A personal tracker that watches **828 products** on [dream2000.com](https://drea
 ## كيف يعمل؟ | How it works
 
 - **Checker** (`src/check.js`, zero dependencies, Node 18+ stdlib only) fetches each product's selling price from Shopify's public product `.js` endpoint (`{productUrl}.js` → variant `price` in piasters ÷ 100). The `compare_at_price` field is never used as the selling price.
-- **Hourly rotating check** — `node src/check.js --hour <0-23>` checks one batch (hour % 6, ~138 products), so all 828 products are covered every 6 hours. A full check (`node src/check.js`) covers all 828 at once.
-- **GitHub Actions** (`.github/workflows/check.yml`) runs the hourly rotating check every hour (`DRY_RUN=0`), decrypts the committed `.enc` files with the repo secret `PRODUCTS_ENCRYPTION_KEY`, and commits `data/store.json.enc` + `data/alerts-outbox.json.enc` back to the repo. The repo is the store of record for baselines and price history. Plaintext lives only on the local machine and on ephemeral runners — it is never committed.
+- **Rotating check every 15 minutes** — `node src/check.js --hour <0-23>` checks one batch (~138 products); the virtual hour advances every 15 min, so all 828 products are covered every 6 runs (every 90 minutes). A full check (`node src/check.js`) covers all 828 at once.
+- **GitHub Actions** (`.github/workflows/check.yml`) runs the rotating check every 15 minutes (`DRY_RUN=0`), decrypts the committed `.enc` files with the repo secret `PRODUCTS_ENCRYPTION_KEY`, and commits `data/store.json.enc` + `data/alerts-outbox.json.enc` back to the repo. The repo is the store of record for baselines and price history. Plaintext lives only on the local machine and on ephemeral runners — it is never committed.
 - **Free tier** — public repo, so GitHub Actions minutes are unlimited. Each hourly run checks ~138 products with a polite 500 ms delay (~2 min/run). No payment method is on file.
 - **Polite** — 500 ms delay between requests, 20 s timeout, 3 attempts per product. No scraping of pages, no paid service.
 
@@ -47,7 +47,7 @@ No install step — zero dependencies.
 | `scripts/first-pull.js` | One-off first price pull with a resumable checkpoint. |
 | `scripts/apply-filter.js` | Applies the 150–80,000 EGP price filter to a product list. |
 | `scripts/encrypt-commit-files.sh` / `scripts/decrypt-commit-files.sh` | Boundary encryption for the committed files (OpenSSL AES-256-CBC + PBKDF2 100k). |
-| `.github/workflows/check.yml` | Hourly rotating check on GitHub Actions. |
+| `.github/workflows/check.yml` | Rotating check every 15 minutes on GitHub Actions. |
 
 Plaintext working copies (`config/products.json`, `data/store.json`, `data/alerts-outbox.json`) live only on the local machine — they are git-ignored and never committed.
 
