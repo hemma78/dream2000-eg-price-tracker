@@ -41,11 +41,25 @@ function loadProducts() {
 }
 function loadStore() {
   if (!existsSync(STORE_FILE)) return { createdAt: new Date().toISOString(), products: {}, alerts: [] };
-  return JSON.parse(readFileSync(STORE_FILE, 'utf8'));
+  const store = JSON.parse(readFileSync(STORE_FILE, 'utf8'));
+  // 2026-12-19 size fix (B.Tech/Jumia-proven): collapse consecutive
+  // same-price history entries already in the store (keep first entry
+  // of each price segment and every actual change). Baselines/current/
+  // alerts untouched. Shrinks the bloated store on the next save.
+  for (const rec of Object.values(store.products || {})) {
+    if (!Array.isArray(rec.history) || rec.history.length < 2) continue;
+    const deduped = [];
+    for (const h of rec.history) {
+      if (!deduped.length || deduped[deduped.length - 1].priceEgp !== h.priceEgp) deduped.push(h);
+    }
+    rec.history = deduped;
+  }
+  return store;
 }
 function saveStore(store) {
   mkdirSync(join(root, 'data'), { recursive: true });
-  writeFileSync(STORE_FILE, JSON.stringify(store, null, 2) + '\n', 'utf8');
+  // Compact JSON (2026-12-19 size fix): pretty-printing bloated store.json.
+  writeFileSync(STORE_FILE, JSON.stringify(store) + '\n', 'utf8');
 }
 function loadOutbox() {
   if (!existsSync(OUTBOX_FILE)) return [];
@@ -54,7 +68,7 @@ function loadOutbox() {
 function appendOutbox(alert) {
   const outbox = loadOutbox();
   outbox.push(alert);
-  writeFileSync(OUTBOX_FILE, JSON.stringify(outbox, null, 2) + '\n', 'utf8');
+  writeFileSync(OUTBOX_FILE, JSON.stringify(outbox) + '\n', 'utf8');
 }
 function dropPct(baseline, current) {
   if (baseline == null || current == null || baseline <= 0 || current < 0) return null;
@@ -135,7 +149,13 @@ for (const p of products) {
   }
   entry.currentEgp = priceEgp;
   entry.lastCheckedAt = new Date().toISOString();
-  entry.history.push({ at: entry.lastCheckedAt, priceEgp, source: 'dream2000-js' });
+  // History ONLY on actual price change (2026-12-19 size fix): pushing
+  // every reading made history ~99% same-price duplicates.
+  if (!Array.isArray(entry.history)) entry.history = [];
+  const lastHist = entry.history[entry.history.length - 1];
+  if (!lastHist || lastHist.priceEgp !== priceEgp) {
+    entry.history.push({ at: entry.lastCheckedAt, priceEgp, source: 'dream2000-js' });
+  }
   checked++;
   const drop = dropPct(entry.baselineEgp, priceEgp);
   if (drop !== null && drop >= ALERT_THRESHOLD_PCT) {
